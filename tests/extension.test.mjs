@@ -269,5 +269,22 @@ test('persistent short pages stop after one smaller-page attempt', async () => {
       medias: Array.from({ length: pn === 1 ? ps : ps - 1 }, (_, index) => ({ id: (pn - 1) * ps + index + 1 })) });
   });
   await assert.rejects(t.client.resources({ id: '10', title: '源' }), /源.*第 2 页.*分页.*已停止/);
-  assert.deepEqual(t.calls.map(({ url }) => url.searchParams.get('ps')), ['100', '100', '20', '20']);
+  assert.deepEqual(t.calls.map(({ url }) => url.searchParams.get('ps')), ['100', '100', '20', '20', '1']);
 });
+
+for (const missingAtSingle of [false, true]) {
+  test(`aligned single-record checks ${missingAtSingle ? 'stop on a persistent gap' : 'recover the short ninth page'}`, async () => {
+    const t = transport(({ url }) => {
+      const pn = Number(url.searchParams.get('pn')), ps = Math.min(20, Number(url.searchParams.get('ps')));
+      const start = (pn - 1) * ps;
+      const medias = Array.from({ length: Math.min(ps, 511 - start) }, (_, index) => ({ id: start + index + 1 }))
+        .filter(({ id }) => id !== 85 || (ps === 1 && !missingAtSingle));
+      return response({ info: { media_count: 511 }, has_more: start + ps < 511, medias });
+    });
+    const read = t.client.resources({ id: '10', title: '夏梦' });
+    if (missingAtSingle) await assert.rejects(read, /夏梦.*第 9 页.*返回 9 条.*第 85 条位置/);
+    else assert.deepEqual((await read).map(item => Number(item.id)), Array.from({ length: 511 }, (_, index) => index + 1));
+    const probes = t.calls.filter(({ url }) => url.searchParams.get('ps') === '1').map(({ url }) => Number(url.searchParams.get('pn')));
+    assert.deepEqual(probes, Array.from({ length: missingAtSingle ? 5 : 10 }, (_, index) => index + 81));
+  });
+}
