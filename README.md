@@ -1,6 +1,6 @@
 # Bilibili 收藏夹整理
 
-![Version](https://img.shields.io/badge/Version-1.4.1-0069D2)
+![Version](https://img.shields.io/badge/Version-1.5.0-0069D2)
 ![Chrome](https://img.shields.io/badge/Chrome-116%2B-4285F4)
 ![Edge](https://img.shields.io/badge/Edge-116%2B-0078D7)
 ![Manifest](https://img.shields.io/badge/Manifest-V3-34A853)
@@ -124,7 +124,7 @@
 
 ### 本地安装（当前方式）
 
-在 GitHub 当前分支点击 **Code → Download ZIP** 获取源码并解压。也可以在本机通过 `npm run pack` 生成 `bilibili-favorites-organizer-1.4.1.zip` 后解压安装。
+在 GitHub 当前分支点击 **Code → Download ZIP** 获取源码并解压。也可以在本机通过 `npm run pack` 生成 `bilibili-favorites-organizer-1.5.0.zip` 后解压安装。
 
 - 使用仓库源码：选择解压后的 **`extension/` 目录**。
 - 使用打包产物：选择解压后**直接包含 `manifest.json` 的目录**。
@@ -233,10 +233,16 @@ HTTP 412 / 429 或识别到接口风控时，扩展立即停止，至少冷却 6
 
 </details>
 
+### 批量清理失效视频
+
+连接 B 站后，勾选要清理的收藏夹，点击底部 **清理失效视频**。确认窗口列出全部已勾选的收藏夹，包括当前筛选隐藏的项目。确认后，B 站逐夹清理判定为失效的视频，成功后扩展刷新收藏夹目录。清理可以独立执行，无需先生成整理预览。
+
+如果任务中断，窗口会保留逐夹结果。遇到结果待核对的收藏夹，请先在 B 站查看实际状态。清理不可撤销；确认后的旧整理预览需重新生成。
+
 <details>
 <summary>哪些收藏暂时不能一起处理？</summary>
 
-本版仅处理视频。失效视频仍计入读取总数，随后跳过并保留在原夹，其余视频正常整理；预览与确认会列出失效数量。没有自动清理或删除失效收藏的功能。发现非视频资源时，会停止并说明；预览会为与已有收藏夹重名的目标添加编号，确认时展示实际名称，不自动合并或删除已有收藏夹。若确认后又出现新的同名目标，执行前会停止以避免混入内容。
+本版仅处理视频。失效视频仍计入读取总数，随后跳过并保留在原夹，其余视频正常整理；预览与确认会列出失效数量。可通过“清理失效视频”手动清理勾选的收藏夹。发现非视频资源时，会停止并说明；预览会为与已有收藏夹重名的目标添加编号，确认时展示实际名称，不自动合并或删除已有收藏夹。若确认后又出现新的同名目标，执行前会停止以避免混入内容。
 
 同一视频出现在多个所选源收藏夹时，按左侧列表顺序只移动第一份有效副本，其余副本留在各自原收藏夹。分组、容量和移动进度按实际移动的唯一视频计算，预览与执行确认会说明重复记录的保留数量，执行后按来源核对移动与保留归属。
 
@@ -279,9 +285,9 @@ npm run benchmark
 npm run pack
 ```
 
-打包产物位于 `dist/bilibili-favorites-organizer-1.4.1.zip`，同时保存到 [`packages/`](packages/README.md)，附带 SHA-256。每次成品包随源码一起更新到 GitHub。
+打包产物位于 `dist/bilibili-favorites-organizer-1.5.0.zip`，同时保存到 [`packages/`](packages/README.md)，附带 SHA-256。每次成品包随源码一起更新到 GitHub。
 
-[下载最新成品包 v1.4.1](packages/bilibili-favorites-organizer-1.4.1.zip)
+[下载最新成品包 v1.5.0](packages/bilibili-favorites-organizer-1.5.0.zip)
 
 项目已安装 [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) 到 `.agents/skills/ui-ux-pro-max/`，用于后续界面与交互工作；技能不进入扩展成品包。
 另已安装 Superpowers、Matt Pocock Skills、Karpathy Guidelines 和 Taste Skill，共新增 44 个正式开发技能。来源、版本、使用方式及校验说明见 [已安装技能](docs/installed-skills.md)。

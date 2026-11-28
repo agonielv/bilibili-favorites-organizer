@@ -104,6 +104,9 @@ export class BiliClient {
     }
     throw last;
   }
+  cleanInvalid(folder) {
+    return this.request('resource/clean', { form: { media_id: folder.id } });
+  }
   move(operation, targetId) {
     return this.request('resource/move', { form: { src_media_id: operation.sourceId, tar_media_id: targetId,
       resources: operation.items.map(item => `${item.id}:${item.type}`).join(','), platform: 'web' } });

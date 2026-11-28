@@ -51,7 +51,7 @@ export class RequestQueue {
         return body.data;
       } catch (error) {
         if (error instanceof ApiError) throw error;
-        throw new ApiError(write ? '网络异常或响应超时，移动 / 创建是否已生效无法确定，已停止以避免重复写入。请核对收藏夹。' : '网络异常或响应超时，请检查连接。', { retryable: !write, ambiguousWrite: write });
+        throw new ApiError(write ? '网络异常或响应超时，无法确认本次操作是否已生效，已停止以避免重复写入。请核对收藏夹。' : '网络异常或响应超时，请检查连接。', { retryable: !write, ambiguousWrite: write });
       } finally { clearTimeout(timer); }
     });
     this.tail = result.catch(() => {});

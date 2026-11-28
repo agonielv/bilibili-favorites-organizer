@@ -155,6 +155,7 @@ function updateControls() {
   for (const el of document.querySelectorAll('[data-mutation]')) el.disabled = busy;
   for (const el of document.querySelectorAll('[data-network]')) el.disabled = busy || cooling;
   $('generate').disabled = busy || cooling || !connectedUid || !selected.size;
+  $('clean-invalid').disabled = busy || cooling || !connectedUid || !selected.size;
   $('review').disabled = busy || cooling || !plan?.itemCount || !fresh();
   $('execute').disabled = busy || cooling || !plan?.itemCount || !fresh();
   $('refresh').disabled = busy || cooling || !connectedUid || !selected.size;
@@ -431,6 +432,76 @@ function renderMore() {
   shown = end; $('load-more').hidden = shown === plan.chunks.length; $('load-more').textContent = `显示更多分组（${shown}/${plan.chunks.length}）`;
 }
 function cancel() { $('confirm').close(); status('已取消，预览已保留。没有改名、创建收藏夹、移动视频或刷新页面。'); }
+function reviewCleanup() {
+  if (busy || !connectedUid || !selected.size) return;
+  const uid = connectedUid;
+  const sources = folders.filter(folder => selected.has(folder.id));
+  const rows = sources.map(folder => {
+    const row = node('li');
+    row.append(node('span', folder.title), node('span', '未执行'));
+    return row;
+  });
+  $('cleanup-sources').replaceChildren(...rows);
+  $('cleanup-summary').textContent = `将清理 ${sources.length} 个收藏夹。请在清理期间保持此页面打开。`;
+  $('cleanup-close').textContent = '取消';
+  $('cleanup-confirm').hidden = false;
+  $('cleanup-confirm').onclick = guarded(() => executeCleanup(uid, sources, rows));
+  showDialog('cleanup-dialog');
+}
+async function executeCleanup(uid, sources, rows) {
+  if (busy || !$('cleanup-dialog').open) return;
+  const summary = $('cleanup-summary'), close = $('cleanup-close');
+  const total = sources.length;
+  let completed = 0;
+  close.disabled = true;
+  $('cleanup-confirm').hidden = true;
+  summary.focus();
+  try {
+    await task(async session => {
+      if (session.uid !== uid || connectedUid !== uid) {
+        resetIdentity();
+        throw new Error('登录账号已变化，请重新连接并确认要清理的收藏夹。');
+      }
+      clearReadProgress();
+      snapshot = null; plan = null; taskReadback = null; lastTask = null;
+      cache.clear(uid); metadataStale = true;
+      setStage('selection', false);
+      for (const [index, folder] of sources.entries()) {
+        const result = rows[index].lastElementChild;
+        result.textContent = '正在清理';
+        summary.textContent = `已清理 ${completed} / ${total} 个收藏夹，正在清理“${folder.title}”。`;
+        try {
+          await client.cleanInvalid(folder);
+        } catch (error) {
+          result.textContent = error.ambiguousWrite ? '结果待核对' : '清理失败';
+          throw error;
+        }
+        result.textContent = '清理成功';
+        completed++;
+      }
+      summary.textContent = `已清理 ${total} 个收藏夹，正在刷新目录。`;
+      const updated = await client.folders(uid);
+      if (identityDirty) throw new Error('登录状态已变化，请重新连接。');
+      folders = updated;
+      const ids = new Set(folders.map(folder => folder.id));
+      selected = new Set([...selected].filter(id => ids.has(id)));
+      if (!ids.has(activeId)) activeId = folders[0]?.id ?? null;
+      metadataStale = false;
+      $('list-updated').textContent = '列表更新于 ' + time(Date.now());
+    });
+    summary.textContent = `已清理 ${total} 个收藏夹，目录已刷新。`;
+  } catch (error) {
+    summary.textContent = completed === total
+      ? `已清理 ${total} 个收藏夹，目录刷新失败。 ${error.message}`
+      : `清理已停止，已清理 ${completed} / ${total} 个收藏夹。 ${error.message}`;
+    if (error.rateLimited) updateCooldown();
+  } finally {
+    status(summary.textContent);
+    close.textContent = '关闭';
+    close.disabled = false;
+    close.focus();
+  }
+}
 function review() {
   if (!fresh() || !plan?.itemCount) throw new Error('预览已失效或没有可移动的视频，请检查来源并重新生成预览。');
   const r = plan.rules; fillSourceList($('confirm-sources'), snapshot);
@@ -609,6 +680,8 @@ $('back').onclick = () => { $('error').textContent = ''; setStage('selection'); 
 $('new-task').onclick = newTask; $('load-more').onclick = renderMore; $('nav-entry').onclick = guarded(openFavorites);
 $('nav-help').onclick = () => showDialog('help-dialog');
 $('folders-open').onclick = () => openPanel('directory'); $('rules-open').onclick = () => openPanel('rules');
+$('clean-invalid').onclick = guarded(reviewCleanup);
+$('cleanup-dialog').addEventListener('cancel', event => { if ($('cleanup-close').disabled) event.preventDefault(); });
 for (const button of document.querySelectorAll('[data-close]')) button.onclick = () => $(button.dataset.close).close();
 for (const id of ['directory-dialog', 'rules-dialog']) $(id).addEventListener('close', restorePanels);
 $('source-dialog').addEventListener('close', () => $('selection').append($('source-detail')));
