@@ -52,14 +52,15 @@ export class BiliClient {
       const page = await this.page(folder, pn);
       if (expected !== null && expected !== page.count) throw new Error(`收藏夹“${folder.title}”在读取期间发生变化，请重新生成预览。`);
       expected = page.count;
-      const before = items.length;
       for (const item of page.items) {
         const key = `${item.id}:${item.type}`;
-        if (!seen.has(key)) { seen.add(key); items.push(item); }
+        if (seen.has(key)) throw new Error(`收藏夹“${folder.title}”第 ${pn} 页出现分页重复，请重新读取。`);
+        seen.add(key);
+        items.push(item);
       }
       onPage({ folder, page: pn, read: items.length, expected });
       if (!page.more && items.length === expected) return items;
-      if (items.length === before || items.length > expected) throw new Error(`收藏夹“${folder.title}”分页重复或读取不完整（${items.length}/${expected}），已停止执行。`);
+      if (!page.items.length || items.length > expected) throw new Error(`收藏夹“${folder.title}”分页重复或读取不完整（${items.length}/${expected}），已停止执行。`);
     }
     throw new Error('分页超过读取上限，已停止执行。');
   }

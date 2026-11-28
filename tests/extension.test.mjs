@@ -122,6 +122,15 @@ test('malformed pagination and repeated pages stop before a plan is produced', a
   const t = transport(() => response({info:{media_count:3},has_more:true,medias:[{id:1}]}));
   await assert.rejects(t.client.resources({id:'10',title:'源'}), /分页重复/);assert.equal(t.calls.length,2);
 });
+test('partially overlapping pages are rejected even when unique totals match', async () => {
+  const t = transport(call => {
+    const first = call.url.searchParams.get('pn') === '1';
+    const ids = first ? [1, 2] : [2, 3];
+    return response({ info: { media_count: 3 }, has_more: first, medias: ids.map(id => ({ id })) });
+  });
+  await assert.rejects(t.client.resources({ id: '10', title: '源' }), /源.*第 2 页.*分页重复/);
+  assert.equal(t.calls.length, 2);
+});
 test('creation compatibility only retries explicit rejections and honors public/private', async () => {
   let n = 0;
   const t = transport(call => {assert.equal(new URLSearchParams(call.init.body).get('privacy'),'0'); return ++n < 2 ? response({}, {code:-112}) : response({id:20});});

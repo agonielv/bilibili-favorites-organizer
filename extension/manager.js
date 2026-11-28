@@ -448,10 +448,20 @@ function review() {
   $('execute').textContent = `确认${plan.sourceRenames.length ? '改名并' : ''}移动 ${format(plan.itemCount)} 条`; showDialog('confirm');
 }
 function renderLocations(state, sources) {
-  const locations = [...sources.map(folder => ({ ...folder, title: state.sourceRenamed?.find(rename => rename.id === folder.id)?.to || folder.title, kind: '来源' })), ...(state.created || []).map(folder => ({ ...folder, kind: '目标' })), ...(state.buffer ? [{ ...state.buffer, kind: '私密中转夹' }] : [])];
+  const stopped = state.phase === '任务已停止';
+  const locations = sources.map(folder => {
+    const confirmed = state.sourceRenamed?.find(rename => rename.id === folder.id);
+    const pending = state.pendingRename?.id === folder.id ? state.pendingRename : null;
+    let label = `来源：${confirmed?.to || folder.title}`;
+    if (stopped && confirmed) label = `旧夹已核对改名：${confirmed.from} → ${confirmed.to}`;
+    if (stopped && pending) label = `旧夹改名待核对：${pending.from} → ${pending.to}`;
+    return { id: folder.id, label };
+  });
+  for (const folder of state.created || []) locations.push({ id: folder.id, label: `目标：${folder.title}` });
+  if (state.buffer) locations.push({ id: state.buffer.id, label: `私密中转夹：${state.buffer.title}` });
   $('location-links').replaceChildren();
   for (const folder of locations) {
-    const link = node('a', `${folder.kind}：${folder.title}`); link.href = `https://space.bilibili.com/${taskUid}/favlist?fid=${encodeURIComponent(folder.id)}&ftype=create`;
+    const link = node('a', folder.label); link.href = `https://space.bilibili.com/${taskUid}/favlist?fid=${encodeURIComponent(folder.id)}&ftype=create`;
     link.target = '_blank'; link.rel = 'noopener noreferrer'; $('location-links').append(link);
   }
   $('task-locations').hidden = !locations.length;
@@ -521,8 +531,9 @@ async function execute() {
       status(`整理完成：已移动并核对 ${format(result.verified)} 条，来源归属检查通过。${result.retained ? `${format(result.retained)} 条重复收藏记录已保留在原夹。` : ''}${result.skipped ? `${format(result.skipped)} 条失效收藏已保留在原夹，未删除。` : ''}再次整理需要生成新预览。`);
     });
   } catch (error) {
-    executionProgress({ ...(error.state || lastTask), phase: '任务已停止', detail: error.message });
-    renderLocations(error.state || lastTask, sources);
+    const stopped = { ...(error.state || lastTask), phase: '任务已停止', detail: error.message };
+    executionProgress(stopped);
+    renderLocations(stopped, sources);
     $('execution-title').textContent = '任务已停止'; $('page-title').textContent = '任务已停止'; $('execution-state').textContent = '已停止';
     $('execution-message').textContent = error.message;
     if (error.state?.pending) { $('pending-message').hidden = false; $('pending-message').textContent = `当前批次 ${error.state.pending} 条的实际状态待核对，请先查看视频位置，不要重复执行旧计划。`; }

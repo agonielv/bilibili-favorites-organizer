@@ -14,6 +14,7 @@ export class ExecutionError extends Error {
 export async function executePlan(client, plan, { onProgress = () => {}, assertFresh = async () => {} } = {}) {
   const state = { confirmed: 0, verified: 0, total: plan.itemCount, skipped: plan.skippedItems.length, retained: plan.retainedItems.length, created: [], buffer: null, pending: 0,
     sourceRenamed: [], pendingRename: null, moveRequests: 0, batchRequests: 0, target: null, phase: '准备目标收藏夹' };
+  let creatingTarget = null;
   try {
     await assertFresh();
     if (!plan.itemCount) throw new Error('没有可移动的视频；失效收藏已保留在原收藏夹。');
@@ -74,7 +75,9 @@ export async function executePlan(client, plan, { onProgress = () => {}, assertF
     const folderIds = new Set(folders.map(folder => folder.id));
     for (const chunk of plan.chunks) {
       await assertFresh(); onProgress({ ...state, detail: `准备 ${chunk.name}` });
+      creatingTarget = chunk.name;
       const created = await client.create(chunk.name, plan.rules.privacy);
+      creatingTarget = null;
       if (folderIds.has(created.id)) throw new Error('创建接口返回了已有收藏夹 ID，已停止，不会向已有收藏夹移动视频。');
       folderIds.add(created.id); state.created.push(created); names.add(chunk.name.toLowerCase());
     }
@@ -126,7 +129,10 @@ export async function executePlan(client, plan, { onProgress = () => {}, assertF
     return { ...state, folders: after };
   } catch (cause) {
     const renameStatus = state.sourceRenamed.length || state.pendingRename ? `本轮已核对改名 ${state.sourceRenamed.length} 个旧收藏夹。${state.pendingRename ? `当前改名“${state.pendingRename.from} → ${state.pendingRename.to}”（ID ${state.pendingRename.id}）的实际结果待核对，不会自动重试。` : ''}已完成的改名不会自动撤销。` : '';
-    const message = `${cause.message} 已提交 ${state.confirmed}/${state.total} 条、已核对 ${state.verified} 条。${state.pending ? `当前批次 ${state.pending} 条的实际状态需要核对。` : ''}本轮创建 ${state.created.length} 个目标。${renameStatus}${state.buffer ? `请同时核对私密中转夹“${state.buffer.title}”（ID ${state.buffer.id}），不要删除其中尚有的视频。` : ''}已完成的移动不会自动撤销。`;
+    const creationStatus = creatingTarget ? cause.ambiguousWrite
+      ? `目标“${creatingTarget}”的创建结果待核对，请在 B 站收藏夹列表中查找。 `
+      : `目标“${creatingTarget}”创建失败。 ` : '';
+    const message = `${cause.message} ${creationStatus}已提交 ${state.confirmed}/${state.total} 条、已核对 ${state.verified} 条。${state.pending ? `当前批次 ${state.pending} 条的实际状态需要核对。` : ''}本轮创建 ${state.created.length} 个目标。${renameStatus}${state.buffer ? `请同时核对私密中转夹“${state.buffer.title}”（ID ${state.buffer.id}），不要删除其中尚有的视频。` : ''}已完成的移动不会自动撤销。`;
     throw new ExecutionError(message, { ...state, created: [...state.created] }, cause);
   }
 }
