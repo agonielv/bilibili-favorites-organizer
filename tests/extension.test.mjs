@@ -248,7 +248,26 @@ test('explicitly rejected large read page falls back once; risk never falls back
   assert.deepEqual(await t.client.resources({id:'10',title:'源'}),[]);assert.equal(t.calls.length,2);
   const limited=transport(()=>response({},{status:429}));await assert.rejects(limited.client.resources({id:'10',title:'源'}),e=>e.rateLimited);assert.equal(limited.calls.length,1);
 });
-test('a changing page size or count aborts instead of silently producing an incomplete plan',async()=>{
-  const t=transport(call=>{const pn=Number(call.url.searchParams.get('pn'));return response({info:{media_count:300},has_more:true,medias:Array.from({length:pn===1?100:20},(_,n)=>({id:(pn-1)*100+n+1}))});});
-  await assert.rejects(t.client.resources({id:'10',title:'源'}),/分页大小/);
+test('short fifth page restarts with smaller pages and reads all 511 records', async () => {
+  const all = Array.from({ length: 511 }, (_, index) => ({ id: index + 1 }));
+  const t = transport(call => {
+    const pn = Number(call.url.searchParams.get('pn')), ps = Math.min(Number(call.url.searchParams.get('ps')), 20);
+    const start = (pn - 1) * ps;
+    const medias = all.slice(start, start + ps);
+    if (ps === 20 && pn === 5) medias.pop();
+    return response({ info: { media_count: all.length }, has_more: start + ps < all.length, medias });
+  });
+  const folder = { id: '10', title: '夏梦' };
+  const result = await t.client.resources(folder);
+  assert.deepEqual(result.map(item => item.id), all.map(item => String(item.id)));
+  assert.deepEqual(t.calls.slice(4, 6).map(({ url }) => [url.searchParams.get('pn'), url.searchParams.get('ps')]), [['5', '20'], ['1', '10']]);
+});
+test('persistent short pages stop after one smaller-page attempt', async () => {
+  const t = transport(call => {
+    const pn = Number(call.url.searchParams.get('pn')), ps = Number(call.url.searchParams.get('ps'));
+    return response({ info: { media_count: 300 }, has_more: true,
+      medias: Array.from({ length: pn === 1 ? ps : ps - 1 }, (_, index) => ({ id: (pn - 1) * ps + index + 1 })) });
+  });
+  await assert.rejects(t.client.resources({ id: '10', title: '源' }), /源.*第 2 页.*分页.*已停止/);
+  assert.deepEqual(t.calls.map(({ url }) => url.searchParams.get('ps')), ['100', '100', '20', '20']);
 });

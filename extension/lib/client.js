@@ -1,6 +1,12 @@
 import { ApiError } from './request.js';
 import { normalizeMedia } from './planner.js';
 const ROOT = 'https://api.bilibili.com/x/v3/fav/';
+class ShortPageError extends Error {
+  constructor(folder, page, size, length) {
+    super(`收藏夹“${folder.title}”第 ${page} 页分页读取不完整（返回 ${length} 条，每页 ${size} 条），已停止读取。`);
+    this.size = size;
+  }
+}
 export class BiliClient {
   constructor(queue, checkSession) { this.queue = queue; this.checkSession = checkSession; this.pageSize = 100; }
   async request(path, { params, form } = {}) {
@@ -20,8 +26,7 @@ export class BiliClient {
     if (data.list.some(f => !/^\d+$/.test(String(f.id)) || !f.id)) throw new Error('收藏夹 ID 返回异常。');
     return data.list.map(f => ({ id: String(f.id), title: String(f.title), count: Number(f.media_count) || 0 }));
   }
-  async page(folder, pn = 1) {
-    const requested = this.pageSize;
+  async page(folder, pn = 1, requested = this.pageSize) {
     let data;
     try {
       data = await this.request('resource/list', { params: { media_id: folder.id, pn: String(pn), ps: String(requested), keyword: '', order: 'mtime', type: '0', tid: '0', platform: 'web' } });
@@ -35,21 +40,33 @@ export class BiliClient {
     const length = (data.medias || []).length;
     const more = data.has_more === true || data.has_more === 1 || data.has_more === '1';
     if (length > requested) throw new Error('接口返回的分页大小异常，已停止读取。');
+    let pageSize = requested;
     if (length > 0 && length < requested && (more || (pn - 1) * requested + length < count)) {
-      if (pn !== 1) throw new Error('分页大小在读取期间变化，请重新读取，避免跳过视频。');
+      if (pn !== 1) throw new ShortPageError(folder, pn, requested, length);
       // A server may silently clamp ps=100 to 20. Continue at the observed size
       // so pn=2 starts exactly after the records already read, never at offset 100.
-      this.pageSize = length;
+      pageSize = length;
+      if (requested === this.pageSize) this.pageSize = length;
     }
-    return { items: (data.medias || []).map(media => normalizeMedia(media, folder)), count,
-      more: data.has_more === true || data.has_more === 1 || data.has_more === '1' };
+    return { items: (data.medias || []).map(media => normalizeMedia(media, folder)), count, more, pageSize };
   }
   inspect(folder) { return this.page(folder); }
   async resources(folder, onPage = () => {}) {
+    try {
+      return await this.#readResources(folder, onPage, this.pageSize);
+    } catch (error) {
+      if (!(error instanceof ShortPageError) || error.size <= 1) throw error;
+      // Offsets depend on page size. Discard the first scan and restart at page 1.
+      const smaller = Math.min(20, Math.floor(error.size / 2));
+      return this.#readResources(folder, onPage, smaller);
+    }
+  }
+  async #readResources(folder, onPage, size) {
     const items = [], seen = new Set();
     let expected = null;
     for (let pn = 1; pn <= 1000; pn++) {
-      const page = await this.page(folder, pn);
+      const page = await this.page(folder, pn, size);
+      size = page.pageSize;
       if (expected !== null && expected !== page.count) throw new Error(`收藏夹“${folder.title}”在读取期间发生变化，请重新生成预览。`);
       expected = page.count;
       for (const item of page.items) {
