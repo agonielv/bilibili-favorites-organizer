@@ -1,5 +1,6 @@
 import { ApiError } from './request.js';
 import { normalizeMedia } from './planner.js';
+const SINGLE_PAGE_PROBE_LIMIT = 20;
 const ROOT = 'https://api.bilibili.com/x/v3/fav/';
 class ShortPageError extends Error {
   constructor(folder, page, size, result) {
@@ -59,7 +60,7 @@ export class BiliClient {
       if (!(error instanceof ShortPageError) || error.size <= 1) throw error;
       // Offsets depend on page size. Discard the first scan and restart at page 1.
       const smaller = Math.min(20, Math.floor(error.size / 2));
-      return this.#readResources(folder, onPage, smaller, true);
+      return this.#readResources(folder, onPage, smaller, SINGLE_PAGE_PROBE_LIMIT);
     }
   }
   async #recoverPage(folder, pn, expected, error) {
@@ -80,16 +81,21 @@ export class BiliClient {
     if (matched !== result.items.length) throw error;
     return { ...result, items };
   }
-  async #readResources(folder, onPage, size, recover = false) {
+  async #readResources(folder, onPage, size, probeBudget = 0) {
     const items = [], seen = new Set();
     let expected = null;
     for (let pn = 1; pn <= 1000; pn++) {
       let page;
       try {
         page = await this.page(folder, pn, size);
+        if (!page.items.length && items.length < page.count) {
+          throw new ShortPageError(folder, pn, page.pageSize, page);
+        }
       } catch (error) {
-        if (!recover || !(error instanceof ShortPageError) || size > 20) throw error;
-        recover = false;
+        if (!(error instanceof ShortPageError) || expected !== error.result.count) throw error;
+        const slots = Math.min(error.size, expected - (pn - 1) * error.size);
+        if (slots <= 0 || slots > probeBudget) throw error;
+        probeBudget -= slots;
         page = await this.#recoverPage(folder, pn, expected, error);
       }
       size = page.pageSize;

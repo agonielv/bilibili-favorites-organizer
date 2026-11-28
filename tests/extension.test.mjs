@@ -288,3 +288,31 @@ for (const missingAtSingle of [false, true]) {
     assert.deepEqual(probes, Array.from({ length: missingAtSingle ? 5 : 10 }, (_, index) => index + 81));
   });
 }
+for (const [name, gaps, completes] of [
+  ['empty middle page', new Set(Array.from({ length: 20 }, (_, i) => 81 + i)), true],
+  ['two short pages with a shared budget', new Set([85, 106]), true],
+  ['third short page exceeds the probe budget', new Set([85, 106, 126]), false]
+]) {
+  test(name, async () => {
+    const t = transport(({ url }) => {
+      const pn = Number(url.searchParams.get('pn')), ps = Math.min(20, Number(url.searchParams.get('ps')));
+      const start = (pn - 1) * ps, total = 151;
+      const medias = Array.from({ length: Math.min(ps, total - start) }, (_, index) => ({ id: start + index + 1 }))
+        .filter(({ id }) => ps === 1 || !gaps.has(id));
+      return response({ info: { media_count: total }, has_more: start + ps < total, medias });
+    });
+    const read = t.client.resources({ id: '10', title: '源' });
+    if (completes) assert.deepEqual((await read).map(item => Number(item.id)), Array.from({ length: 151 }, (_, index) => index + 1));
+    else await assert.rejects(read, /第 13 页.*分页读取不完整/);
+    assert.equal(t.calls.filter(({ url }) => url.searchParams.get('ps') === '1').length, 20);
+  });
+}
+test('a changed total on a full page is rejected before considering recovery', async () => {
+  const t = transport(({ url }) => {
+    const pn = Number(url.searchParams.get('pn')), ps = Number(url.searchParams.get('ps'));
+    return response({ info: { media_count: pn === 1 ? 250 : 251 }, has_more: true,
+      medias: Array.from({ length: ps }, (_, index) => ({ id: (pn - 1) * ps + index + 1 })) });
+  });
+  await assert.rejects(t.client.resources({ id: '10', title: '源' }), /读取期间发生变化/);
+  assert.equal(t.calls.length, 2);
+});
